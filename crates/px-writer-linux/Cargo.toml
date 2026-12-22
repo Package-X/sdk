@@ -1,0 +1,23 @@
+[package]
+name = "px-writer-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "px-appimage-runtime"
+path = "src/appimage_runtime.rs"
+
+[dependencies]
+ar.workspace = true
+backhand.workspace = true
+hex.workspace = true
+px-sdk-contract = { path = "../px-sdk-contract" }
+rpm.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+px-writer-core = { path = "../px-writer-core" }

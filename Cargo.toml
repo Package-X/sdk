@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+	"crates/px-sdk-contract",
+	"crates/px-pdc",
+	"crates/px-writer-core",
+	"crates/px-writer-windows",
+	"crates/px-writer-apple",
+	"crates/px-writer-linux",
+	"crates/px-electron",
+	"crates/px-sdk-cli",
+]
+
+[workspace.package]
+version = "2.4.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+ar = "0.9"
+backhand = { version = "0.21", default-features = false, features = ["zstd", "gzip"] }
+base64 = "0.22"
+cab = "0.6"
+cfb = "0.10"
+chacha20poly1305 = "0.10"
+clap = { version = "4.5", features = ["derive"] }
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+fastcdc = "3.2"
+goblin = "0.9"
+hex = "0.4"
+msi = "0.8"
+rand = "0.8"
+rpm = { version = "0.17", default-features = false, features = ["signature-meta", "zstd-compression", "gzip-compression"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tar = "0.4"
+walkdir = "2.5"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zstd = "0.13"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
