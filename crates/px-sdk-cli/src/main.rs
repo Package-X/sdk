@@ -83,6 +83,8 @@ enum Commands {
 		commit: String,
 		#[arg(long)]
 		stub_bin: Option<PathBuf>,
+		#[arg(long)]
+		runtime_bin: Option<PathBuf>,
 		#[arg(long, default_value = "sdk")]
 		out_root: PathBuf,
 	},
@@ -160,6 +162,7 @@ fn main() {
 			channel,
 			commit,
 			stub_bin,
+			runtime_bin,
 			out_root,
 		} => cmd_stage_release(
 			&target_slug,
@@ -167,6 +170,7 @@ fn main() {
 			&channel,
 			&commit,
 			stub_bin.as_deref(),
+			runtime_bin.as_deref(),
 			&out_root,
 		),
 	}
@@ -542,8 +546,24 @@ fn execute_build_request(
 			&req.project.app_id,
 			&req.resources,
 		)?,
-		"appimage" | "exe" => {
-			// Assemble a runnable overlay using the SDK's pre-compiled stub or explicit `stub_path` option.
+		"appimage" => {
+			let runtime_path = resolve_appimage_runtime(req.operation.format_options.get("appimage_runtime"))?;
+			let app_exe_rel = req
+				.operation
+				.format_options
+				.get("execution_manifest")
+				.and_then(|m| m.get("app_exe"))
+				.and_then(|v| v.as_str());
+			px_writer_linux::create_appimage_squashfs(
+				&out_artifact,
+				&runtime_path,
+				&req.project.name,
+				app_exe_rel,
+				&req.resources,
+				&provider,
+			)?
+		}
+		"exe" => {
 			let stub_path = resolve_sdk_stub(req.operation.format_options.get("stub_path"))?;
 			assemble_sdk_overlay(
 				&stub_path,
@@ -618,6 +638,27 @@ fn resolve_sdk_stub(opt_val: Option<&serde_json::Value>) -> Result<PathBuf, Stri
 		}
 	}
 	Err("No pre-compiled px-stub found inside SDK `stubs/` or `format_options.stub_path`".to_string())
+}
+
+fn resolve_appimage_runtime(opt_val: Option<&serde_json::Value>) -> Result<PathBuf, String> {
+	if let Some(p) = opt_val.and_then(|v| v.as_str()).map(PathBuf::from) {
+		if p.is_file() {
+			return Ok(p);
+		}
+	}
+	if let Ok(cur) = std::env::current_exe() {
+		if let Some(dir) = cur.parent() {
+			let in_stubs = dir.join("stubs").join("px-appimage-runtime");
+			if in_stubs.is_file() {
+				return Ok(in_stubs);
+			}
+			let sibling = dir.join("px-appimage-runtime");
+			if sibling.is_file() {
+				return Ok(sibling);
+			}
+		}
+	}
+	Err("No pre-compiled px-appimage-runtime found inside SDK `stubs/`".to_string())
 }
 
 /// Builds a PackageX overlay executable (`PKX_FOOT` v1) directly inside the SDK worker/daemon.
@@ -741,6 +782,7 @@ fn cmd_stage_release(
 	channel_str: &str,
 	commit: &str,
 	stub_bin: Option<&Path>,
+	runtime_bin: Option<&Path>,
 	out_root: &Path,
 ) {
 	let channel = match channel_str {
@@ -809,6 +851,22 @@ fn cmd_stage_release(
 			{
 				use std::os::unix::fs::PermissionsExt;
 				let _ = fs::set_permissions(&stub_dst, fs::Permissions::from_mode(0o755));
+			}
+		}
+	}
+
+	// Bundle pre-compiled `px-appimage-runtime` for Type-2 SquashFS AppImages.
+	let rt_candidate = runtime_bin
+		.map(PathBuf::from)
+		.or_else(|| cur_exe.parent().map(|d| d.join("px-appimage-runtime")));
+	if let Some(rt_src) = rt_candidate {
+		if rt_src.is_file() {
+			let rt_dst = stage_dir.join("stubs").join("px-appimage-runtime");
+			fs::copy(&rt_src, &rt_dst).unwrap();
+			#[cfg(unix)]
+			{
+				use std::os::unix::fs::PermissionsExt;
+				let _ = fs::set_permissions(&rt_dst, fs::Permissions::from_mode(0o755));
 			}
 		}
 	}
@@ -923,10 +981,16 @@ fn cmd_stage_release(
 		}
 	}
 
+	let slug_pkg_id = if target_slug.contains("musl") {
+		"px-sdk-linux-musl-x64".to_string()
+	} else {
+		default_package_id()
+	};
+
 	let manifest = SdkPackageManifest {
 		schema: "packagex-sdk-package".to_string(),
 		schema_version: 1,
-		package_id: default_package_id(),
+		package_id: slug_pkg_id.clone(),
 		version: version.to_string(),
 		channel,
 		target_slug: target_slug.to_string(),
@@ -934,6 +998,8 @@ fn cmd_stage_release(
 			"windows"
 		} else if target_slug.contains("macos") {
 			"macos"
+		} else if target_slug.contains("musl") {
+			"linux-musl"
 		} else {
 			"linux"
 		}
@@ -964,7 +1030,7 @@ fn cmd_stage_release(
 	.unwrap();
 
 	// Package the entire staged SDK directory into a portable `.tar.zst` archive + `.sha256`.
-	let archive_name = format!("{}-{}-{}.tar.zst", default_package_id(), target_slug, version);
+	let archive_name = format!("{}-{}-{}.tar.zst", slug_pkg_id, target_slug, version);
 	let archive_path = out_root.join(&archive_name);
 	{
 		let f = File::create(&archive_path).unwrap();

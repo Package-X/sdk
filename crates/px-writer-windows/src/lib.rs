@@ -149,19 +149,144 @@ pub fn create_msi(
 	.map_err(|e| e.to_string())?;
 
 	let mut comp_rows = Vec::new();
+	let mut file_rows = Vec::new();
+	let mut fc_rows = Vec::new();
 	for (i, r) in resources.iter().enumerate() {
+		let comp_id = format!("Comp_{i}");
+		let file_id = format!("File_{i}");
+		let file_name = Path::new(&r.logical_path)
+			.file_name()
+			.unwrap_or_default()
+			.to_string_lossy()
+			.to_string();
 		comp_rows.push(vec![
-			msi::Value::from(format!("Comp_{i}")),
+			msi::Value::from(comp_id.as_str()),
 			msi::Value::from(deterministic_guid(&format!("{app_id}:{}", r.logical_path))),
 			msi::Value::from("INSTALLDIR"),
 			msi::Value::Int(0),
-			msi::Value::from(format!("File_{i}")),
+			msi::Value::from(file_id.as_str()),
+		]);
+		file_rows.push(vec![
+			msi::Value::from(file_id.as_str()),
+			msi::Value::from(comp_id.as_str()),
+			msi::Value::from(file_name),
+			msi::Value::Int(r.size as i32),
+			msi::Value::Null,
+			msi::Value::Null,
+			msi::Value::Int(512),
+			msi::Value::Int((i + 1) as i32),
+		]);
+		fc_rows.push(vec![
+			msi::Value::from("MainFeature"),
+			msi::Value::from(comp_id.as_str()),
 		]);
 	}
 	if !comp_rows.is_empty() {
 		pkg.insert_rows(msi::Insert::into("Component").rows(comp_rows))
 			.map_err(|e| e.to_string())?;
 	}
+
+	// Directory, Feature, FeatureComponents, File, and Media tables
+	pkg.create_table(
+		"Directory",
+		vec![
+			msi::Column::build("Directory").primary_key().string(72),
+			msi::Column::build("Directory_Parent").nullable().string(72),
+			msi::Column::build("DefaultDir").string(255),
+		],
+	)
+	.map_err(|e| e.to_string())?;
+	pkg.insert_rows(
+		msi::Insert::into("Directory").rows(vec![
+			vec![msi::Value::from("TARGETDIR"), msi::Value::Null, msi::Value::from("SourceDir")],
+			vec![msi::Value::from("INSTALLDIR"), msi::Value::from("TARGETDIR"), msi::Value::from(app_name)],
+		]),
+	)
+	.map_err(|e| e.to_string())?;
+
+	pkg.create_table(
+		"Feature",
+		vec![
+			msi::Column::build("Feature").primary_key().string(38),
+			msi::Column::build("Feature_Parent").nullable().string(38),
+			msi::Column::build("Title").nullable().string(64),
+			msi::Column::build("Description").nullable().string(255),
+			msi::Column::build("Display").nullable().int16(),
+			msi::Column::build("Level").int16(),
+			msi::Column::build("Directory_").nullable().string(72),
+			msi::Column::build("Attributes").int16(),
+		],
+	)
+	.map_err(|e| e.to_string())?;
+	pkg.insert_rows(
+		msi::Insert::into("Feature").row(vec![
+			msi::Value::from("MainFeature"),
+			msi::Value::Null,
+			msi::Value::from(app_name),
+			msi::Value::from("Main application files"),
+			msi::Value::Int(2),
+			msi::Value::Int(1),
+			msi::Value::from("INSTALLDIR"),
+			msi::Value::Int(0),
+		]),
+	)
+	.map_err(|e| e.to_string())?;
+
+	pkg.create_table(
+		"FeatureComponents",
+		vec![
+			msi::Column::build("Feature_").primary_key().string(38),
+			msi::Column::build("Component_").primary_key().string(72),
+		],
+	)
+	.map_err(|e| e.to_string())?;
+	if !fc_rows.is_empty() {
+		pkg.insert_rows(msi::Insert::into("FeatureComponents").rows(fc_rows))
+			.map_err(|e| e.to_string())?;
+	}
+
+	pkg.create_table(
+		"File",
+		vec![
+			msi::Column::build("File").primary_key().string(72),
+			msi::Column::build("Component_").string(72),
+			msi::Column::build("FileName").string(255),
+			msi::Column::build("FileSize").int32(),
+			msi::Column::build("Version").nullable().string(72),
+			msi::Column::build("Language").nullable().string(20),
+			msi::Column::build("Attributes").nullable().int16(),
+			msi::Column::build("Sequence").int16(),
+		],
+	)
+	.map_err(|e| e.to_string())?;
+	if !file_rows.is_empty() {
+		pkg.insert_rows(msi::Insert::into("File").rows(file_rows))
+			.map_err(|e| e.to_string())?;
+	}
+
+	pkg.create_table(
+		"Media",
+		vec![
+			msi::Column::build("DiskId").primary_key().int16(),
+			msi::Column::build("LastSequence").int16(),
+			msi::Column::build("DiskPrompt").nullable().string(64),
+			msi::Column::build("Cabinet").nullable().string(255),
+			msi::Column::build("VolumeLabel").nullable().string(32),
+			msi::Column::build("Source").nullable().string(72),
+		],
+	)
+	.map_err(|e| e.to_string())?;
+	pkg.insert_rows(
+		msi::Insert::into("Media").row(vec![
+			msi::Value::Int(1),
+			msi::Value::Int(resources.len() as i32),
+			msi::Value::Null,
+			msi::Value::from("#disk1.cab"),
+			msi::Value::Null,
+			msi::Value::Null,
+		]),
+	)
+	.map_err(|e| e.to_string())?;
 
 	// Store `disk1.cab` as an embedded MSI stream.
 	let mut cab_stream = pkg.write_stream("disk1.cab").map_err(|e| e.to_string())?;
@@ -170,12 +295,25 @@ pub fn create_msi(
 	pkg.flush().map_err(|e| e.to_string())?;
 	drop(pkg);
 
-	// 3. Reopen read-only to verify database structure and stream presence.
-	let inspected = inspect_msi(out_path)?;
-	if !inspected.streams.contains(&"disk1.cab".to_string()) {
-		return Err("MSI verification failed: missing embedded disk1.cab stream".to_string());
+	// 3. Reopen read-only to verify MSI relational tables and `disk1.cab` cabinet structure.
+	let f_ro = OpenOptions::new().read(true).open(out_path).map_err(|e| e.to_string())?;
+	let mut pkg_ro = msi::Package::open(f_ro).map_err(|e| format!("MSI reopen failed: {e}"))?;
+	for req_tbl in ["Property", "Directory", "Feature", "FeatureComponents", "Component", "File", "Media"] {
+		if !pkg_ro.has_table(req_tbl) {
+			return Err(format!("MSI verification failed: missing table {req_tbl}"));
+		}
 	}
-	Ok(vec!["database-open".to_string(), "table-consistency".to_string(), "cab-stream-present".to_string()])
+	let mut cab_ro = pkg_ro.read_stream("disk1.cab").map_err(|e| format!("Missing disk1.cab stream: {e}"))?;
+	let mut cab_verify_bytes = Vec::new();
+	std::io::Read::read_to_end(&mut cab_ro, &mut cab_verify_bytes).map_err(|e| e.to_string())?;
+	let _cab_parsed = cab::Cabinet::new(Cursor::new(cab_verify_bytes))
+		.map_err(|e| format!("MSI disk1.cab cabinet parse failed: {e}"))?;
+
+	Ok(vec![
+		"database-open".to_string(),
+		"relational-tables-verified".to_string(),
+		"cab-stream-verified".to_string(),
+	])
 }
 
 /// Inspects an existing MSI database read-only, returning tables, `Property` rows, and streams.
