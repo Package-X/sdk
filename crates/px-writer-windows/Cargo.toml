@@ -1,0 +1,18 @@
+[package]
+name = "px-writer-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+cab.workspace = true
+cfb.workspace = true
+goblin.workspace = true
+hex.workspace = true
+msi.workspace = true
+px-sdk-contract = { path = "../px-sdk-contract" }
+px-writer-core = { path = "../px-writer-core" }
+serde.workspace = true
+sha2.workspace = true
+zip.workspace = true

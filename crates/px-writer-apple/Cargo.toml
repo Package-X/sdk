@@ -1,0 +1,11 @@
+[package]
+name = "px-writer-apple"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+px-sdk-contract = { path = "../px-sdk-contract" }
+sha2.workspace = true
+tar.workspace = true
+zstd.workspace = true

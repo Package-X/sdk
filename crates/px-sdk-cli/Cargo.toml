@@ -1,0 +1,27 @@
+[package]
+name = "px-sdk-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "px-sdk"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+hex.workspace = true
+px-electron = { path = "../px-electron" }
+px-pdc = { path = "../px-pdc" }
+px-sdk-contract = { path = "../px-sdk-contract" }
+px-writer-apple = { path = "../px-writer-apple" }
+px-writer-core = { path = "../px-writer-core" }
+px-writer-linux = { path = "../px-writer-linux" }
+px-writer-windows = { path = "../px-writer-windows" }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+walkdir.workspace = true
+zstd.workspace = true

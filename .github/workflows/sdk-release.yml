@@ -1,0 +1,61 @@
+name: PackageX SDK Manual Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel (stable or nightly; no beta)"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - nightly
+      stable_version:
+        description: "Semantic version (required when channel = stable)"
+        required: false
+        default: "2.4.0"
+        type: string
+      target_slug:
+        description: "Target SDK slug"
+        required: true
+        default: "desktop-x86_64-linux"
+        type: choice
+        options:
+          - desktop-x86_64-linux
+          - desktop-x86_64-windows
+          - desktop-aarch64-macos
+      publish:
+        description: "Create immutable GitHub Release assets"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  build-and-stage:
+    runs-on: ${{ inputs.target_slug == 'desktop-x86_64-windows' && 'windows-latest' || (inputs.target_slug == 'desktop-aarch64-macos' && 'macos-latest' || 'ubuntu-latest') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test SDK workspace
+        run: cargo test --workspace
+      - name: Build release SDK worker
+        run: cargo build --release -p px-sdk-cli
+      - name: Stage SDK target directory
+        shell: bash
+        run: |
+          SHORT_SHA=$(printf "%.8s" "${{ github.sha }}")
+          if [ "${{ inputs.channel }}" = "nightly" ]; then
+            ID="nightly.${SHORT_SHA}"
+          else
+            ID="${{ inputs.stable_version }}"
+          fi
+          ./target/release/px-sdk stage-release \
+            --target-slug "${{ inputs.target_slug }}" \
+            --version "$ID" \
+            --channel "${{ inputs.channel }}" \
+            --commit "${{ github.sha }}" \
+            --out-root sdk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ inputs.target_slug }}
+          path: sdk/

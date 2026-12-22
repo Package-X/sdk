@@ -1,0 +1,15 @@
+[package]
+name = "px-writer-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ar.workspace = true
+px-sdk-contract = { path = "../px-sdk-contract" }
+serde_json.workspace = true
+tar.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+px-writer-core = { path = "../px-writer-core" }
