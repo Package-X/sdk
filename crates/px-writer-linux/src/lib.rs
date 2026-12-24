@@ -163,6 +163,7 @@ pub fn create_deb(
 }
 
 /// Creates and verifies a real RPM v4 binary package using `rpm::PackageBuilder`.
+#[cfg(unix)]
 pub fn create_rpm(
 	out_path: &Path,
 	app_name: &str,
@@ -241,6 +242,18 @@ pub fn create_rpm(
 		"rpm-reopen-verified".to_string(),
 		"zstd-cpio-payload".to_string(),
 	])
+}
+
+/// Non-Unix stub because upstream `rpm-rs` relies on `std::os::unix::fs`.
+#[cfg(not(unix))]
+pub fn create_rpm(
+	_out_path: &Path,
+	_app_name: &str,
+	_version: &str,
+	_resources: &[ResourceDescriptor],
+	_provider: &dyn ResourceProvider,
+) -> Result<Vec<String>, String> {
+	Err("RPM v4 creation via rpm-rs requires a Unix host (or Linux SDK / WSL)".to_string())
 }
 
 /// Builds a real Type-2 AppImage (`px-appimage-runtime` ELF + `backhand` SquashFS `AppDir`)
@@ -423,6 +436,7 @@ mod tests {
 		}];
 
 		create_deb(&tmp.join("hello.deb"), "Hello", "1.0.0", "Kate", &res, &provider).unwrap();
+		#[cfg(unix)]
 		create_rpm(&tmp.join("hello.rpm"), "Hello", "1.0.0", &res, &provider).unwrap();
 		let _ = fs::remove_dir_all(&tmp);
 	}
